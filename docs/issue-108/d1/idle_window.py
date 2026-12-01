@@ -19,6 +19,7 @@ import fcntl
 import hashlib
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import socket
@@ -61,6 +62,11 @@ def _safe_journal(path: Path):
     obj = _read_json(path)
     if not isinstance(obj, dict) or obj.get("schema") != SCHEMA or obj.get("state") not in ALLOWED_STATES:
         raise Blocked("invalid maintenance journal: fail closed")
+    if ("last_class" in obj and obj["last_class"] not in ("ov", "graphiti")):
+        raise Blocked("invalid maintenance fairness metadata")
+    if "ov_retry_at" in obj and (type(obj["ov_retry_at"]) not in (float, int)
+            or not math.isfinite(obj["ov_retry_at"]) or obj["ov_retry_at"] < 0):
+        raise Blocked("invalid maintenance retry metadata")
     return obj
 
 
@@ -71,15 +77,26 @@ def check_start(path: Path):
     return True
 
 
-def _write_journal(path: Path, state: str, attempt: str, reason: str):
+def _write_journal(path: Path, state: str, attempt: str, reason: str, *, work_class=None, last_class=None, ov_retry_at=None):
     if state not in ALLOWED_STATES:
         raise ValueError("unknown journal state")
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     current = _safe_journal(path)
     if current is not None and current["state"] not in ALLOWED_STATES:
         raise Blocked("journal cannot be updated")
-    content = json.dumps({"schema":SCHEMA, "state":state, "attempt":attempt,
-                          "reason":reason, "time":time.time()}, sort_keys=True) + "\n"
+    record = {"schema":SCHEMA, "state":state, "attempt":attempt,
+              "reason":reason, "time":time.time()}
+    if current is not None:
+        record.update({key:current[key] for key in ("last_class", "ov_retry_at") if key in current})
+    if work_class is not None:
+        if work_class not in ("ov", "graphiti", "return"):
+            raise Blocked("invalid maintenance work class")
+        record["work_class"] = work_class
+    if last_class is not None:
+        record["last_class"] = last_class
+    if ov_retry_at is not None:
+        record["ov_retry_at"] = ov_retry_at
+    content = json.dumps(record, sort_keys=True, allow_nan=False) + "\n"
     tmp = path.with_name(path.name + "." + attempt + ".new")
     fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
     try:
@@ -147,6 +164,8 @@ def _assert_config(cfg):
         raise Blocked("unexpected shared-service identity")
     if not isinstance(cfg["pinned_files"],dict) or not cfg["pinned_files"]:
         raise Blocked("source pins required")
+    if type(cfg.get("ov_coordination", False)) is not bool:
+        raise Blocked("invalid coordinated maintenance opt-in")
     for key in ("status_argv", "drain_argv"):
         if not isinstance(cfg[key],list) or not cfg[key] or any(not isinstance(x,str) for x in cfg[key]):
             raise Blocked("invalid argv list")
@@ -184,6 +203,27 @@ class Host:
         # deferred/duplicate record is not permission to replay or retry it.
         return any(queue.get(k,0)>0 for k in ("new", "reserved")) or any(
             reviews.get(k,0)>0 for k in ("approved", "retry_authorized", "queued", "submission_unknown"))
+    def ov_client(self):
+        # Require actual pinned source/config and all local gate dependencies.
+        source = Path(self.cfg["gate_source"]).resolve(strict=True)
+        config = Path(self.cfg["gate_config"]).resolve(strict=True)
+        required = {source, config, *(source.parent / name for name in (
+            "ov_maintenance.py", "admission_exec.py", "admission_hold.py",
+            "shared_work.py", "receipt_protocol.py", "memory-candidate-v1.schema.json"))}
+        pins = {Path(path).resolve(strict=True): digest for path, digest in self.cfg["pinned_files"].items()}
+        if not required <= pins.keys():
+            raise Blocked("coordinated gate source/config pins incomplete")
+        gate = _load_gate_source(str(source), "gh118_gate_reader")
+        gate_cfg = gate.Config.load(str(config))
+        helper = gate.ov_maintenance
+        if (Path(helper.__file__).resolve() != source.parent / "ov_maintenance.py"
+                or helper.LOADED_SHA256 != pins[source.parent / "ov_maintenance.py"]
+                or gate.GATE_SOURCE_SHA256 != pins[source]
+                or gate_cfg.maintenance_config_sha256 != pins[config]
+                or not gate_cfg.maintenance_journal
+                or Path(gate_cfg.maintenance_journal).resolve() != Path(self.cfg["journal"]).resolve()):
+            raise Blocked("coordinated gate source or journal binding mismatch")
+        return helper.Client(gate_cfg, pins[source])
     def ingress(self, *, expect_fenced):
         try:
             with urllib.request.urlopen(self.cfg["ingress_status_url"],timeout=5) as r:
@@ -363,7 +403,167 @@ def _restart_after_safe_boundary(host: Host, journal: Path, attempt: str,
     _write_journal(journal, "idle", attempt, "backend healthy after safe boundary")
 
 
+def _choose_work(graphiti, observed, journal, wall):
+    ov = observed["ready"] and wall() >= journal.get("ov_retry_at", 0)
+    if graphiti and ov:
+        return "graphiti" if journal.get("last_class") == "ov" else "ov"
+    return "graphiti" if graphiti else "ov" if ov else None
+
+
+def _await_ov_opportunity(client, head, *, sleep, now):
+    """Give native EX/grace/claim a bounded chance; no coordinator SH here.
+
+    A changed due-head is a scheduling observation, NOT terminal proof.
+    The later SH-protected native release projection is indispensable.
+    """
+    deadline = now() + client.opportunity
+    while True:
+        try:
+            observed = client.observe()
+        except client.Unavailable:
+            pass
+        else:
+            if observed["head"] != head or (observed["safe"] and not observed["ready"]):
+                return
+        remaining = deadline - now()
+        if remaining <= 0:
+            return
+        sleep(min(1.0, remaining))
+
+
+def _coordinated_return(cfg, host, client, journal, attempt, result, *, work=None,
+                        head=None, sleep, now, wall):
+    # Stop new native EX claims before handback, but leave existing receipt
+    # reconciliation admitted. A tick that already acquired EX may finish.
+    _write_journal(journal, "stopped", attempt, "native handback requested", work_class="return")
+    deadline = now() + client.handoff
+    while True:
+        try:
+            observed = client.observe()
+        except client.Unavailable:
+            observed = None
+        if observed is not None and observed["safe"]:
+            # Do not poll SH during an unresolved attempt: the native worker
+            # needs EX for its own recovery grace. Recheck AFTER acquisition.
+            with client.bridge() as acquired:
+                if acquired:
+                    try:
+                        settled = client.observe()
+                    except client.Unavailable:
+                        settled = None
+                    if settled is not None and settled["safe"]:
+                        _assert_identities(cfg)
+                        try:
+                            host.gate_idle()
+                        except SchedulerBusy:
+                            # #116: only typed scheduler occupancy at an
+                            # independently proven safe boundary may defer.
+                            pass
+                        metadata = {}
+                        if work is not None:
+                            metadata["last_class"] = work
+                        if work == "ov":
+                            if settled["head"] == head:
+                                result = "ov_window_deferred"
+                                metadata["ov_retry_at"] = wall() + client.cooldown
+                            else:
+                                result = "ov_window_returned"
+                                metadata["ov_retry_at"] = 0
+                        _write_journal(journal, "starting", attempt, "native safe boundary under SH bridge", **metadata)
+                        host.start()
+                        pid = wait_for_backend_ready(host, sleep=sleep)
+                        client.require_service_sh(pid)
+                        _assert_identities(cfg)
+                        if not client.observe()["safe"]:
+                            raise Blocked("native release changed during backend restart")
+                        host.ingress(expect_fenced=True)
+                        _write_journal(journal, "idle", attempt, "backend healthy with independent SH", **metadata)
+                        return result  # own bridge closes only AFTER independent service SH
+        remaining = deadline - now()
+        if remaining <= 0:
+            raise Blocked("native safe SH handback not proven within bound")
+        sleep(min(1.0, remaining))
+
+
+def run_coordinated_cycle(cfg, host, *, sleep=time.sleep, now=time.monotonic, wall=time.time):
+    """One fair work-class opportunity using the existing D1 journal and gate."""
+    journal = Path(cfg["journal"])
+    with _owner_lock(Path(cfg["coordinator_lock"])):
+        check_start(journal)
+        initial_journal = _safe_journal(journal)
+        if initial_journal["state"] != "idle":
+            raise Blocked("coordinated cycle requires an idle journal")
+        _assert_identities(cfg)
+        client = host.ov_client()
+        observed = client.observe()
+        if not observed["safe"]:
+            raise Blocked("native unresolved state before maintenance")
+        work = _choose_work(host.status(), observed, initial_journal, wall)
+        if work is None:
+            return "no_work"
+        active, pid = host.active()
+        if active != "active" or not pid or pid == "0":
+            raise Blocked("shared service not active")
+        client.require_service_sh(pid)
+        host.ingress(expect_fenced=False)
+        attempt = uuid.uuid4().hex
+        _write_journal(journal, "preparing", attempt, "ingress fenced before quiescence", work_class=work)
+        try:
+            host.ingress(expect_fenced=True)
+            host.sessions_idle(); host.gate_idle()
+            sleep(float(cfg.get("quiet_seconds", 30)))
+            host.ingress(expect_fenced=True)
+            host.sessions_idle(); host.gate_idle()
+            _assert_identities(cfg)
+            observed = client.observe()
+            if not observed["safe"]:
+                raise Blocked("native unresolved state before stop")
+            work = _choose_work(host.status(), observed, initial_journal, wall)
+            if work is None:
+                _write_journal(journal, "idle", attempt, "work settled before stop")
+                return "work_settled"
+            if host.active() != (active, pid):
+                raise Blocked("managed service changed during quiescence")
+            client.require_service_sh(pid)
+            _write_journal(journal, "stopping", attempt, "service stop requested", work_class=work)
+            host.stop()
+            state, stopped_pid = host.active()
+            if state != "inactive" or stopped_pid not in ("0", "") or not host.listener_down():
+                raise Blocked("service stop not proven; EX forbidden")
+            client.require_service_released(pid)
+            _write_journal(journal, "stopped", attempt, "listener and process down", work_class=work)
+            if not client.observe()["safe"]:
+                raise Blocked("native unresolved state after stop")
+            try:
+                host.gate_idle()
+            except SchedulerBusy:
+                return _coordinated_return(cfg, host, client, journal, attempt, "scheduler_deferred",
+                                           sleep=sleep, now=now, wall=wall)
+            _write_journal(journal, "draining", attempt, "canonical work opportunity", work_class=work)
+            if work == "graphiti":
+                # Gate reserves this window for the existing canonical wrapper.
+                result = host.drain()
+                if result not in (0, 4):
+                    raise Blocked("curator not terminal-safe; do not restart server")
+                return _coordinated_return(cfg, host, client, journal, attempt,
+                    "completed" if result == 0 else "safe_local_retry", work=work,
+                    sleep=sleep, now=now, wall=wall)
+            # The existing OV gate alone owns EX, claims and receipt processing.
+            _await_ov_opportunity(client, observed["head"], sleep=sleep, now=now)
+            return _coordinated_return(cfg, host, client, journal, attempt, "ov_window_returned",
+                work=work, head=observed["head"], sleep=sleep, now=now, wall=wall)
+        except BaseException as exc:
+            state = _safe_journal(journal)["state"]
+            if state == "preparing":
+                _write_journal(journal, "idle", attempt, "preflight deferred; EX not attempted")
+            elif state != "idle":
+                _write_journal(journal, "unsafe", attempt, str(exc)[:200])
+            raise
+
+
 def run_cycle(cfg, host: Host, *, sleep=time.sleep):
+    if cfg.get("ov_coordination") is True:
+        return run_coordinated_cycle(cfg, host, sleep=sleep)
     journal=Path(cfg["journal"])
     coordinator=Path(cfg["coordinator_lock"])
     with _owner_lock(coordinator):
