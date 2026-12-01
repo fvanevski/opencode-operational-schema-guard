@@ -1,5 +1,7 @@
 <<< LOCAL_AGENT_CONTRACT_BEGIN >>>
 # GHDEV #108: final bounded A1 queue-continuity reconciliation
+
+**SUPERSEDED — DO NOT EXECUTE.** Owner accepts historical queued-item loss; historical continuity remains unverified and is no longer a recovery objective. This immutable historical campaign is retained for audit only. The current executable authority is `LOCAL_AGENT_CONTRACT_D1_SCHEDULER_RECOVERY.md` on the subsequently authenticated staging commit. Its forward admission and conditional native hold-release authorization supersede this document's read-only historical scope; never combine the two procedures.
 HARNESS=Hermes (external host supervisor; not an interactive OpenCode lease holder)
 REPO=fvanevski/opencode-operational-schema-guard
 SOURCE_BRANCH=docs/108-d1-host-admission

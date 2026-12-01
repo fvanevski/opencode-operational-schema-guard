@@ -1,5 +1,7 @@
 <<< LOCAL_AGENT_CONTRACT_BEGIN >>>
 # GHDEV #108 — one bounded pre-D1 host-admission and safe-reconciler integration campaign
+
+**COMPLETED / historical contract; do not rerun.** Prior handback accepted check-only monitor installation and scoped OV 0.5.6 activation. Historical queued-item loss is now owner-accepted. Continue only under the revised `LOCAL_AGENT_CONTRACT_D1_SCHEDULER_RECOVERY.md` at the subsequently authenticated staging commit; this earlier contract does not control hold release or D1 deployment.
 HARNESS=Hermes external host supervisor (no interactive OpenCode inference lease)
 REPO=fvanevski/opencode-operational-schema-guard
 LOCAL_AGENT_PRIMARY=build-equivalent host integration/supervision
