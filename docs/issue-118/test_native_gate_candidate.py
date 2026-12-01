@@ -94,12 +94,56 @@ maintenance_journal = "{self.journal}"
             self.assertTrue(self.worker.tick())
             self.assertEqual(transport.call_count,1)
             self.assertTrue(self.observation()["safe"])
+            self.assertEqual(self.observation()["terminal_total"],1)
             self.assertIsNone(self.db.next_ready())
             self.assertEqual(self.db.list_rows()[0]["last_terminal_outcome"],"skipped")
             self.db.enqueue({k:v for k,v in self.scope.items() if k!="session_id"},"second-disposable",0,{},"fixture")
             self.assertTrue(self.observation()["ready"])
             self.assertFalse(self.worker.tick());self.assertEqual(transport.call_count,1)
             self.assertEqual(self.db.next_ready()["session_id"],"second-disposable")
+    def test_native_mixed_arbitration_is_not_ov_terminal_progress(self):
+        # Exercise the existing shared queue and actual native arbitration.
+        # A legacy Graphiti claim is not an OV terminal generation advance.
+        from shared_work import SharedWorkQueue
+        self.worker.shared = SharedWorkQueue(self.db)
+        self.worker.cfg = dataclasses.replace(self.cfg, graphiti_enabled=True)
+        class Adapter:
+            def submit(self, candidate):return candidate["key"]
+            def poll(self, key):return {"backend_identity":key,"status":"completed","persisted":True}
+        self.worker.graphiti_adapter = Adapter()
+        self.worker._last_class = "OPENVIKING_SESSION_COMMIT"
+        with self.db.connect() as conn:
+            conn.execute("""INSERT INTO memory_work(work_key,work_class,source_event_id,source_session_id,
+                destination_scope,logical_digest,candidate_json,status,created_at,updated_at)
+                VALUES('fixture-graph','GRAPHITI_EPISODE_INGEST','fixture-event','fixture-session',
+                'fixture-scope','fixture-digest','{"key":"fixture-graph"}','queued',1,1)""")
+        self.write("draining","ov")
+        def receipt(method,url,**kwargs):
+            self.assertEqual(method,"POST")
+            envelope=kwargs["body"]
+            key=gate.request_key(envelope["scope"],envelope["generation"])
+            return 200,{"result":{"protocol":"openviking-commit-receipt-v1","request_key":key,
+                "scope_json":json.dumps(envelope["scope"],sort_keys=True,separators=(",",":")),
+                "body_digest":envelope["body_digest"],"state":"terminal","task_id":None,
+                "outcome":"skipped","release_proven":1}}
+        with patch.object(self.worker,"_active_harness_processes",return_value=[]), \
+             patch.object(self.worker,"_metrics",return_value=(0,0)), \
+             patch.object(self.worker,"_verified_claim_binding",return_value=True), \
+             patch.object(self.worker,"_auth_headers",return_value={}), \
+             patch.object(gate,"json_request",side_effect=receipt) as transport:
+            self.assertFalse(self.worker.tick())
+            self.assertTrue(self.worker.tick())
+            self.assertEqual(transport.call_count,0)
+            with self.db.connect() as conn:
+                self.assertEqual(conn.execute("SELECT status FROM memory_work WHERE work_key='fixture-graph'").fetchone()[0],"completed")
+            self.assertEqual(self.observation()["terminal_total"],0)
+            self.assertTrue(self.observation()["ready"])
+            self.assertFalse(self.worker.tick())
+            self.assertTrue(self.worker.tick())
+            self.assertEqual(transport.call_count,1)
+            self.assertEqual(self.observation()["terminal_total"],1)
+            self.assertTrue(self.observation()["safe"])
+
     def test_native_unknown_never_safe(self):
         with self.worker._try_exclusive_lock():
             row=self.db.claim(self.db.next_ready())

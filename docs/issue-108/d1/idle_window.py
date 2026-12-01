@@ -410,11 +410,19 @@ def _choose_work(graphiti, observed, journal, wall):
     return "graphiti" if graphiti else "ov" if ov else None
 
 
-def _await_ov_opportunity(client, head, *, sleep, now):
+def _terminal_progress(observed, baseline):
+    total = observed["terminal_total"]
+    if total < baseline:
+        raise Blocked("native terminal-generation watermark regressed")
+    return total > baseline
+
+
+def _await_ov_opportunity(client, terminal_before, *, sleep, now):
     """Give native EX/grace/claim a bounded chance; no coordinator SH here.
 
-    A changed due-head is a scheduling observation, NOT terminal proof.
-    The later SH-protected native release projection is indispensable.
+    Queue-head changes caused by enqueue/coalescing are not progress.
+    A native terminal-generation advance is a scheduling hint; the later
+    SH-protected native release projection remains indispensable.
     """
     deadline = now() + client.opportunity
     while True:
@@ -423,7 +431,7 @@ def _await_ov_opportunity(client, head, *, sleep, now):
         except client.Unavailable:
             pass
         else:
-            if observed["head"] != head or (observed["safe"] and not observed["ready"]):
+            if _terminal_progress(observed, terminal_before) or (observed["safe"] and not observed["ready"]):
                 return
         remaining = deadline - now()
         if remaining <= 0:
@@ -432,7 +440,7 @@ def _await_ov_opportunity(client, head, *, sleep, now):
 
 
 def _coordinated_return(cfg, host, client, journal, attempt, result, *, work=None,
-                        head=None, sleep, now, wall):
+                        terminal_before=None, sleep, now, wall):
     # Stop new native EX claims before handback, but leave existing receipt
     # reconciliation admitted. A tick that already acquired EX may finish.
     _write_journal(journal, "stopped", attempt, "native handback requested", work_class="return")
@@ -463,7 +471,7 @@ def _coordinated_return(cfg, host, client, journal, attempt, result, *, work=Non
                         if work is not None:
                             metadata["last_class"] = work
                         if work == "ov":
-                            if settled["head"] == head:
+                            if not _terminal_progress(settled, terminal_before):
                                 result = "ov_window_deferred"
                                 metadata["ov_retry_at"] = wall() + client.cooldown
                             else:
@@ -549,9 +557,9 @@ def run_coordinated_cycle(cfg, host, *, sleep=time.sleep, now=time.monotonic, wa
                     "completed" if result == 0 else "safe_local_retry", work=work,
                     sleep=sleep, now=now, wall=wall)
             # The existing OV gate alone owns EX, claims and receipt processing.
-            _await_ov_opportunity(client, observed["head"], sleep=sleep, now=now)
+            _await_ov_opportunity(client, observed["terminal_total"], sleep=sleep, now=now)
             return _coordinated_return(cfg, host, client, journal, attempt, "ov_window_returned",
-                work=work, head=observed["head"], sleep=sleep, now=now, wall=wall)
+                work=work, terminal_before=observed["terminal_total"], sleep=sleep, now=now, wall=wall)
         except BaseException as exc:
             state = _safe_journal(journal)["state"]
             if state == "preparing":

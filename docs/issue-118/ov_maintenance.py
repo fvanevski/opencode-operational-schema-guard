@@ -121,6 +121,13 @@ def snapshot(conn, cfg, now):
         raise ContractError("unrecognized queue/attempt state")
     if shared and _one(conn, "SELECT 1 FROM memory_work WHERE status IS NULL OR status NOT IN ('deferred_unverified','queued','admitted','processing','blocked_reconcile','completed','failed','cancelled') LIMIT 1"):
         raise ContractError("unrecognized shared work state")
+    # Native complete/task_failed advance the terminal generation; enqueue,
+    # backoff, an absent receipt, and a pre-submission retry do not. This is
+    # a scheduling watermark only, not a receipt identity or release proof.
+    if _one(conn, "SELECT 1 FROM intents WHERE last_terminal_generation IS NOT NULL "
+                  "AND (typeof(last_terminal_generation)!='integer' OR last_terminal_generation<0) LIMIT 1"):
+        raise ContractError("invalid native terminal generation")
+    terminal_total = conn.execute("SELECT COALESCE(SUM(last_terminal_generation),0) FROM intents").fetchone()[0]
     row = next_ready(conn, now)
     head = None
     valid = False
@@ -137,7 +144,8 @@ def snapshot(conn, cfg, now):
     reason = ("unresolved" if unsafe else "disabled" if not (cfg.drain_enabled and cfg.receipts_enabled)
               else "held" if hold[0] else "not_due" if row is None else
               "invalid_tenant" if not valid else "due")
-    return {"safe": not unsafe, "ready": reason == "due", "head": head, "reason": reason}
+    return {"safe": not unsafe, "ready": reason == "due", "head": head, "reason": reason,
+            "terminal_total": terminal_total}
 
 
 def contract(cfg, gate_sha):
@@ -262,7 +270,9 @@ class Client:
                 or data.get("pid") != pid or data.get("contract") != self.expected):
             raise ContractError("native maintenance source/config contract mismatch")
         safe, ready, head, reason = (data.get(k) for k in ("safe", "ready", "head", "reason"))
-        if (type(safe) is not bool or type(ready) is not bool or (ready and (not safe or head is None))
+        terminal_total = data.get("terminal_total")
+        if (type(terminal_total) is not int or terminal_total < 0
+                or type(safe) is not bool or type(ready) is not bool or (ready and (not safe or head is None))
                 or ready != (reason == "due") or safe != (reason != "unresolved")
                 or reason not in {"unresolved", "disabled", "held", "not_due", "invalid_tenant", "due"}
                 or (head is not None and (not isinstance(head, str) or len(head) != 64

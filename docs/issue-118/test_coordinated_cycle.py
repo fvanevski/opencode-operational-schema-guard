@@ -23,18 +23,23 @@ class Client:
     def __init__(self, host, journal, *, ready=True, behavior="progress"):
         self.host=host;self.journal=journal;self.ready=ready;self.behavior=behavior
         self.opportunity=3;self.handoff=4;self.cooldown=15
-        self.held=False;self.polls=0;self.bridges=0
+        self.held=False;self.polls=0;self.bridges=0;self.terminal_total=0;self.head="head"
     def observe(self):
         j=m._safe_journal(self.journal)
         if j["state"]=="draining" and j.get("work_class")=="ov":
             self.polls+=1
-            if self.behavior=="unknown":return {"safe":False,"ready":False,"head":None}
-            if self.behavior in ("progress","contended","race"):self.ready=False
+            if self.behavior=="unknown":return {"safe":False,"ready":False,"head":None,"terminal_total":0}
+            if self.behavior in ("progress","contended","race","progress_still_due"):
+                self.terminal_total=1
+                self.ready=self.behavior=="progress_still_due"
+            if self.behavior=="churn":self.head=str(self.polls)
+            if self.behavior=="not_due":self.ready=False
+            if self.behavior=="regress":self.terminal_total=-1
         if j.get("work_class")=="return" and self.behavior=="unknown":
-            return {"safe":False,"ready":False,"head":None}
+            return {"safe":False,"ready":False,"head":None,"terminal_total":0}
         if j.get("work_class")=="return" and self.behavior=="race" and self.held and self.bridges==1:
-            return {"safe":False,"ready":False,"head":None}
-        return {"safe":True,"ready":self.ready,"head":"head" if self.ready else None}
+            return {"safe":False,"ready":False,"head":None,"terminal_total":self.terminal_total}
+        return {"safe":True,"ready":self.ready,"head":self.head if self.ready else None,"terminal_total":self.terminal_total}
     @contextmanager
     def bridge(self):
         assert m._safe_journal(self.journal).get("work_class")=="return"
@@ -99,6 +104,25 @@ class Coordinated(unittest.TestCase):
         h=self.host();self.assertEqual(self.cycle(h),"no_work");self.assertNotIn("stop",h.events)
         h=self.host(graphiti=True);self.assertEqual(self.cycle(h),"completed")
         self.assertEqual(h.events.count("drain"),1)
+    def test_due_head_churn_does_not_end_window_or_skip_cooldown(self):
+        h=self.host(behavior="churn")
+        self.assertEqual(self.cycle(h),"ov_window_deferred")
+        self.assertGreaterEqual(h.client.polls,4)
+        self.assertGreater(self.state()["ov_retry_at"],self.clock.now())
+    def test_terminal_advance_with_same_due_head_returns_without_cooldown(self):
+        h=self.host(behavior="progress_still_due")
+        self.assertEqual(self.cycle(h),"ov_window_returned")
+        self.assertEqual(h.client.polls,1)
+        self.assertEqual(self.state()["ov_retry_at"],0)
+    def test_not_due_without_terminal_progress_is_safe_deferral(self):
+        h=self.host(behavior="not_due")
+        self.assertEqual(self.cycle(h),"ov_window_deferred")
+        self.assertGreater(self.state()["ov_retry_at"],self.clock.now())
+    def test_regressed_terminal_watermark_fails_closed(self):
+        h=self.host(behavior="regress")
+        with self.assertRaisesRegex(m.Blocked,"watermark regressed"):self.cycle(h)
+        self.assertEqual(self.state()["state"],"unsafe")
+        self.assertNotIn("start",h.events)
     def test_unknown_does_not_poll_sh_or_restart(self):
         h=self.host(behavior="unknown")
         with self.assertRaisesRegex(m.Blocked,"handback not proven"):self.cycle(h)

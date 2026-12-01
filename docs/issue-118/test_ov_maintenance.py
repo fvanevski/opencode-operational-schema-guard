@@ -22,7 +22,7 @@ class Projection(unittest.TestCase):
         self.cfg = SimpleNamespace(graphiti_enabled=True, drain_enabled=True, receipts_enabled=True)
         self.c.executescript("""
             CREATE TABLE intents(state,requested_generation,processed_generation,next_attempt_at,
-              first_requested_at,last_requested_at,account,user_id,actor_peer,session_id,attempts);
+              first_requested_at,last_requested_at,account,user_id,actor_peer,session_id,attempts,last_terminal_generation);
             CREATE TABLE commit_attempts(submitted,resolved);
             CREATE TABLE admission_contract(version,required);
             INSERT INTO admission_contract VALUES(1,1);
@@ -32,7 +32,7 @@ class Projection(unittest.TestCase):
         """)
 
     def insert(self, state="pending", due=0, account="a", generation=1, peer=""):
-        self.c.execute("INSERT INTO intents VALUES(?,?,0,?,1,1,?,'u',?,'private-session',0)",
+        self.c.execute("INSERT INTO intents VALUES(?,?,0,?,1,1,?,'u',?,'private-session',0,NULL)",
                        (state, generation, due, account, peer))
 
     def test_due_identity_opaque_and_native_order(self):
@@ -43,7 +43,11 @@ class Projection(unittest.TestCase):
         self.assertNotIn("private-session", repr(x))
         self.assertEqual(m.next_ready(self.c, 100)["session_id"], "private-session")
         self.c.execute("UPDATE intents SET requested_generation=2")
-        self.assertNotEqual(x["head"], m.snapshot(self.c, self.cfg, 100)["head"])
+        after = m.snapshot(self.c, self.cfg, 100)
+        self.assertNotEqual(x["head"], after["head"])
+        self.assertEqual(x["terminal_total"], after["terminal_total"])
+        self.c.execute("UPDATE intents SET last_terminal_generation=1,processed_generation=1")
+        self.assertEqual(m.snapshot(self.c, self.cfg, 100)["terminal_total"], 1)
 
     def test_no_due_held_disabled_invalid_tenant(self):
         self.insert(due=200)
@@ -75,9 +79,12 @@ class Projection(unittest.TestCase):
         self.assertTrue(m.snapshot(self.c, self.cfg, 100)["safe"])
 
     def test_missing_or_malformed_authority_not_safe(self):
+        self.insert()
         for sql in ("UPDATE admission_contract SET required=0", "DELETE FROM recovery_hold",
                     "INSERT INTO memory_work VALUES('unrecognized')",
-                    "INSERT INTO commit_attempts VALUES(2,1)"):
+                    "INSERT INTO commit_attempts VALUES(2,1)",
+                    "UPDATE intents SET last_terminal_generation=-1",
+                    "UPDATE intents SET last_terminal_generation='bad'"):
             with self.subTest(sql=sql):
                 self.c.execute("SAVEPOINT fixture")
                 self.c.execute(sql)
