@@ -1,5 +1,8 @@
 <<< LOCAL_AGENT_CONTRACT_BEGIN >>>
 # Graphiti integration — bounded operational closeout and backup-readiness audit
+
+**COMPLETED historical contract; do not rerun.** Executed against `74040de19287a508ea1ae8e19e53cde9a04690db`. See [operator runbook](OPERATIONS.md) and [acceptance record](ACCEPTANCE.md) for the resulting scoped findings and separate backup-readiness limitations. Original instructions retained for provenance only; no standing host mutation authority.
+
 LOCAL_AGENT_HARNESS=hermes
 EXECUTION_MODE=HOST_SUPERVISOR
 REPO_ID=fvanevski/opencode-operational-schema-guard
