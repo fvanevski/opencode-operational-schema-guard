@@ -33,3 +33,9 @@ jobs:
           python3 -m py_compile docs/issue-108/d1/idle_window.py
           python3 -m unittest discover -s docs/issue-108/d1 -p 'test_idle_window.py' -v
           python3 -m unittest discover -s docs/issue-108/d1 -p 'test_unit_lifecycle.py' -v
+      - name: Issue #118 coordinated memory maintenance regressions
+        run: |
+          python3 -m py_compile docs/issue-118/ov_maintenance.py docs/issue-118/build_gate_candidate.py docs/issue-118/test_native_gate_candidate.py
+          python3 -m unittest discover -s docs/issue-118 -p 'test_inspect_gate.py' -v
+          python3 -m unittest discover -s docs/issue-118 -p 'test_ov_maintenance.py' -v
+          python3 -m unittest discover -s docs/issue-118 -p 'test_coordinated_cycle.py' -v
