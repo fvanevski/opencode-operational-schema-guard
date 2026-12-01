@@ -1,4 +1,7 @@
 <<< LOCAL_AGENT_CONTRACT_BEGIN >>>
+
+**Historical completed/superseded contract — DO NOT EXECUTE as a current handoff.** #105–#108 closed with scoped acceptance. See [current operations](../graphiti-memory/OPERATIONS.md) and [acceptance](../graphiti-memory/ACCEPTANCE.md). Original instructions below are retained solely as development provenance; no current mutation, deployment or recovery authorization.
+
 LOCAL_AGENT_PRIMARY=build
 TASK=issue108-first-cohesive-C1-C3-source-scored-shadow-qualification
 REPO_ID=fvanevski/opencode-operational-schema-guard

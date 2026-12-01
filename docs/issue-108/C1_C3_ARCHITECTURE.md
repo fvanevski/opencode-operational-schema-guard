@@ -1,5 +1,7 @@
 # Issue #108: paired read-only recall measurement, source authority, and conditional C2/C3 decision
 
+**Historical design/qualification record.** The roadmap is completed. See [current operations](../graphiti-memory/OPERATIONS.md) and [final acceptance](../graphiti-memory/ACCEPTANCE.md) for the accepted deployment, KEEP decisions and limitations. Prospective/pending language below describes the historical phase, not the current status.
+
 **Source authority at design:** `main@d928166fc0fa586a2dc905e7db3c64e44b0dddd1` (tree `bb69a8235c58d2b003ca7ad49cb3add7c2dbc6bb`), after #106 and #107 closure. This is a **pre-measurement C1/C3 diagnostic artifact**, not a claim of optimized recall, complete host proof, or installed source equivalence.
 
 ## Architecture: keep reach until measured
