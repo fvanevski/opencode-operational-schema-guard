@@ -59,7 +59,7 @@ def transform(raw):
 ''')
     replace('''    def _try_exclusive_lock(self):
         path = Path(self.cfg.lock_file)
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path.parent.mkdir(parents=True, exist_ok=True)
         handle = open(path, "a+", encoding="utf-8")
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -72,7 +72,7 @@ def transform(raw):
         if self.cfg.maintenance_journal:
             handle = ov_maintenance.open_lease(path)
         else:
-            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            path.parent.mkdir(parents=True, exist_ok=True)
             handle = open(path, "a+", encoding="utf-8")
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
