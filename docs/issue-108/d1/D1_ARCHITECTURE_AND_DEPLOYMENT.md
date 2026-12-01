@@ -1,5 +1,7 @@
 # Issue #108 D1 | Persistent OpenCode server and autonomous EX curation
 
+**Historical design/qualification record.** The roadmap is completed. See [current operations](../../graphiti-memory/OPERATIONS.md) and [final acceptance](../../graphiti-memory/ACCEPTANCE.md) for the accepted deployment, KEEP decisions and limitations. Prospective/pending language below describes the historical phase, not the current status.
+
 **Implementation authority:** Central-authored at the accepted `main@47cf1cd3ed5155d2907bfd7595fec616e817712e`. This is a narrow host-local compatibility addition, not a change to the GitHub repository-root V9 guard or installed V10 ledger. The working branch/PR is review material until its exact source and host qualification are accepted.
 
 ## Root cause and selected design

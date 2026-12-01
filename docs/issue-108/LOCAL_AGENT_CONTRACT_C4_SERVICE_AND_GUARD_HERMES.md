@@ -2,6 +2,8 @@
 
 # Issue #108 | C4 service recovery and exact V10 guard candidate integration
 
+**Historical completed/superseded contract — DO NOT EXECUTE as a current handoff.** #105–#108 closed with scoped acceptance. See [current operations](../graphiti-memory/OPERATIONS.md) and [acceptance](../graphiti-memory/ACCEPTANCE.md). Original instructions below are retained solely as development provenance; no current mutation, deployment or recovery authorization.
+
 ## Mission and authority
 
 Hermes is the **external supervisor**. Start a genuinely fresh OpenCode `build` primary for authorized host-bound work, only when the target process can be admitted safely. A read-only `evidence` child/phase may independently check the result. This is **one combined service + source-integration handoff**, not a new feature campaign.

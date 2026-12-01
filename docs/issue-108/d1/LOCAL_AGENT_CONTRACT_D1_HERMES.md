@@ -2,6 +2,8 @@
 
 # GHDEV #108 | D1 authenticated ingress/EX service integration
 
+**Historical completed/superseded contract — DO NOT EXECUTE as a current handoff.** #105–#108 closed with scoped acceptance. See [current operations](../../graphiti-memory/OPERATIONS.md) and [acceptance](../../graphiti-memory/ACCEPTANCE.md). Original instructions below are retained solely as development provenance; no current mutation, deployment or recovery authorization.
+
 **Supervisor:** Hermes, external to the OpenCode shared lease. Use a fresh native OpenCode `build` primary only for already-admitted, bounded host work when the service is available; otherwise Hermes may perform host-bound CPU-only validation directly. No extra harness is needed for the post-exit EX step.
 
 **Objective:** integrate Central-authored ingress fence plus bounded stop/EX/restart coordinator **from the exact issue-108 branch**, exercise the key concurrency/crash invariants in isolated host fixtures, and return one manifest-verified evidence packet. Do not develop new architecture or a new curator controller. One existing PR only.

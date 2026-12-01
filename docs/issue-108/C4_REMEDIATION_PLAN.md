@@ -1,5 +1,7 @@
 # Issue #108: C4 service and V10 guard recovery candidate
 
+**Historical design/qualification record.** The roadmap is completed. See [current operations](../graphiti-memory/OPERATIONS.md) and [final acceptance](../graphiti-memory/ACCEPTANCE.md) for the accepted deployment, KEEP decisions and limitations. Prospective/pending language below describes the historical phase, not the current status.
+
 **Authority:** issue #108 / parent #105; current base `main@288cbb48a68bffde8fb922714e22500b5db4dd66` (tree `5fef838f09e1b8cf883a8f78d7415293f69305c1`). This branch stages a **host-version-specific source patch and a host integration contract**. Nothing in this directory activates it.
 
 ## Central-owned code and design

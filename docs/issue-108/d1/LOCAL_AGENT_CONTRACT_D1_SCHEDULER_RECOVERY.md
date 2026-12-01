@@ -1,5 +1,7 @@
 <<< LOCAL_AGENT_CONTRACT_BEGIN >>>
 # Issue #108 D1 scheduler-race correction: post-merge host acceptance
+
+**Historical completed/superseded contract — DO NOT EXECUTE as a current handoff.** #105–#108 closed with scoped acceptance. See [current operations](../../graphiti-memory/OPERATIONS.md) and [acceptance](../../graphiti-memory/ACCEPTANCE.md). Original instructions below are retained solely as development provenance; no current mutation, deployment or recovery authorization.
 HARNESS=Hermes
 ROLE=external-host-supervisor
 REPO=fvanevski/opencode-operational-schema-guard
