@@ -1,5 +1,8 @@
 # Local-agent contract — #118 cohesive activation and qualification
 
+**COMPLETED historical contract — do not rerun.** The owner accepted the scoped deployment and empirical residuals; see [acceptance record](../graphiti-memory/ACCEPTANCE.md) and [current runbook](../graphiti-memory/OPERATIONS.md). Original instructions are preserved solely for provenance and provide no current mutation or activation authorization.
+
+
 ## Entry authorization
 
 DO NOT EXECUTE until Central supplies the reviewed exact merged-main SHA, successful exact-main CI run and explicit activation authorization. Do not deploy a PR branch, an approximate base, or a mutable main ref. If the supplied SHA or source identities differ, stop and return the mismatch. Use the implementation document in that exact commit as authority. Issue #118 remains open until Central reviews this handback. No new PR or direct GitHub mutation by the local agent.

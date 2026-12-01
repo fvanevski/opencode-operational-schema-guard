@@ -1,5 +1,8 @@
 <<< LOCAL_AGENT_CONTRACT_BEGIN >>>
 # #118 — consolidated source/host admission evidence and diagnostic qualification
+
+**COMPLETED historical contract — do not rerun.** The owner accepted the scoped deployment and empirical residuals; see [acceptance record](../graphiti-memory/ACCEPTANCE.md) and [current runbook](../graphiti-memory/OPERATIONS.md). Original instructions are preserved solely for provenance and provide no current mutation or activation authorization.
+
 LOCAL_AGENT_HARNESS=hermes
 EXECUTION_MODE=HOST_SUPERVISOR
 PRIMARY_ROLE=read-only host evidence + disposable diagnostic tests

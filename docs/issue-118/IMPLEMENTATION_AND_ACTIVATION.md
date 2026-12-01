@@ -1,7 +1,6 @@
 # GHDEV #118 — coordinated maintenance implementation and activation
 
-Status: candidate; not installed. First source-admission slice accepted by Central.
-Issue #118 remains open until exact merged-source activation and host acceptance.
+Status: deployed and accepted within owner-approved operational scope. The original design and pre-activation test/source records below are preserved as provenance. See [final acceptance](../graphiti-memory/ACCEPTANCE.md#118-coordinated-maintenance--owner-approved-scoped-acceptance-2026-12-01-utc) and [current operations](../graphiti-memory/OPERATIONS.md) for actual activation, observed mixed-work qualification and explicit empirical residuals. The integration contract is completed, not standing deployment authority.
 The source-admission handback archive SHA-256 is 829771d04ecc25dbb8831b2880329922e8ab1c3d4be7eaca9730a4f86fc3a0d0 (72029 bytes, 29 manifest payloads independently verified).
 
 ## Corrected invariant
